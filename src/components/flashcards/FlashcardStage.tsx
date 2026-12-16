@@ -934,15 +934,20 @@ export function FlashcardStage({
           >
             {/* Back Header */}
             <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-baseline gap-2.5">
-                <span className={`${fontClass} text-2xl font-bold text-fg`}>
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className={`${fontClass} text-2xl font-bold text-fg sm:text-3xl`}>
                   {currentCard.word}
                 </span>
-                <span className="text-base font-semibold text-accent">{currentCard.reading}</span>
-                <span className="font-mono text-xs text-muted">{currentCard.romaji}</span>
+                <span
+                  data-testid="flashcard-back-reading"
+                  className="font-maru text-2xl font-bold tracking-wide text-accent sm:text-3xl"
+                >
+                  {currentCard.reading}
+                </span>
+                <span className="font-mono text-sm text-muted">{currentCard.romaji}</span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={(e) => {

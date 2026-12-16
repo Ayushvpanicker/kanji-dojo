@@ -53,6 +53,11 @@ describe('Kanji Dojo App & FlashcardStage UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /^reveal answer/i }));
     expect(cardSurface).toHaveAttribute('data-flipped', 'true');
 
+    const backReading = screen.getByTestId('flashcard-back-reading');
+    expect(backReading).toBeInTheDocument();
+    expect(backReading.className).toContain('text-2xl');
+    expect(backReading.className).toContain('sm:text-3xl');
+
     const ratingGroup = screen.getByRole('group', { name: 'SRS rating buttons' });
     expect(within(ratingGroup).getByText('Again')).toBeInTheDocument();
     expect(within(ratingGroup).getByText('Hard')).toBeInTheDocument();
