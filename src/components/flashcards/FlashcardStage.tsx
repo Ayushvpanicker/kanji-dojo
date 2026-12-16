@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import {
+  animate,
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from 'framer-motion';
 import {
   ArrowLeftRight,
   Award,
@@ -52,6 +59,9 @@ export interface FlashcardStageProps {
 }
 
 const M3_EASE = [0.05, 0.7, 0.1, 1.0] as const;
+const SWIPE_LOCK_PX = 8;
+const SWIPE_THRESHOLD_PX = 90;
+const SWIPE_VELOCITY_PX_MS = 0.45;
 
 const FONT_STYLE_CLASSES: Record<KanjiFontStyle, string> = {
   serif: 'font-serif',
@@ -160,6 +170,22 @@ export function FlashcardStage({
   } | null>(null);
 
   const reduceMotion = useReducedMotion();
+  const dragX = useMotionValue(0);
+  const dragRotate = useTransform(dragX, [-180, 0, 180], [-6, 0, 6]);
+  const dragOpacity = useTransform(dragX, [-220, 0, 220], [0.72, 1, 0.72]);
+  const leftDragBadgeOpacity = useTransform(dragX, [-110, -24, 0], [1, 0.25, 0]);
+  const rightDragBadgeOpacity = useTransform(dragX, [0, 24, 110], [0, 0.25, 1]);
+
+  const gestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lockedAxis: 'x' | 'y' | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+
   const activeFontStyle = onChangeFontStyle
     ? (kanjiFontStyle ?? 'serif')
     : (kanjiFontStyle ?? localFontStyle);
@@ -173,7 +199,17 @@ export function FlashcardStage({
   useEffect(() => {
     setIsFlipped(false);
     setShowContextClue(false);
-  }, [currentCard?.id, studyFilter]);
+    dragX.set(0);
+    gestureRef.current = null;
+  }, [currentCard?.id, studyFilter, dragX]);
+
+  useEffect(() => {
+    return () => {
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setCursorIndex(0);
@@ -280,6 +316,123 @@ export function FlashcardStage({
     setCursorIndex((safeIndex + delta + studyQueue.length) % studyQueue.length);
   }
 
+  function scheduleClearSuppressClick() {
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+    }
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+      suppressTimerRef.current = null;
+    }, 60);
+  }
+
+  function resetDragPosition() {
+    if (reduceMotion) {
+      dragX.set(0);
+      return;
+    }
+    animate(dragX, 0, { type: 'spring', stiffness: 450, damping: 34 });
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!currentCard) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target instanceof HTMLElement && e.target.closest('button')) return;
+
+    suppressClickRef.current = false;
+    gestureRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: performance.now(),
+      lockedAxis: null,
+    };
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+
+    if (g.lockedAxis === null) {
+      if (Math.abs(dx) < SWIPE_LOCK_PX && Math.abs(dy) < SWIPE_LOCK_PX) {
+        return;
+      }
+      if (Math.abs(dy) > Math.abs(dx)) {
+        g.lockedAxis = 'y';
+        dragX.set(0);
+        return;
+      }
+      g.lockedAxis = 'x';
+      suppressClickRef.current = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+
+    if (g.lockedAxis === 'x') {
+      dragX.set(reduceMotion ? 0 : dx);
+    }
+  }
+
+  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    gestureRef.current = null;
+
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
+
+    if (g.lockedAxis === 'y') {
+      resetDragPosition();
+      return;
+    }
+
+    const dx = e.clientX - g.startX;
+    const elapsed = Math.max(1, performance.now() - g.startTime);
+    const velocity = Math.abs(dx) / elapsed;
+
+    if (Math.abs(dx) >= SWIPE_LOCK_PX) {
+      suppressClickRef.current = true;
+      scheduleClearSuppressClick();
+    }
+
+    const passedThreshold =
+      (g.lockedAxis === 'x' || Math.abs(dx) >= SWIPE_LOCK_PX) &&
+      (Math.abs(dx) >= SWIPE_THRESHOLD_PX || velocity > SWIPE_VELOCITY_PX_MS);
+
+    if (!passedThreshold) {
+      resetDragPosition();
+      return;
+    }
+
+    dragX.set(0);
+    if (isFlipped) {
+      handleRate(dx > 0 ? 3 : 1);
+    } else {
+      handleStep(dx < 0 ? 1 : -1);
+    }
+  }
+
+  function handlePointerCancel(e: React.PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    gestureRef.current = null;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    }
+    resetDragPosition();
+  }
+
+  function handleCardClick() {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    handleFlip();
+  }
+
   // Global keyboard shortcuts for FlashcardStage
   useEffect(() => {
     if (shortcutsDisabled) return;
@@ -320,6 +473,18 @@ export function FlashcardStage({
       }
 
       if (!currentCard) return;
+
+      if (!isFlipped && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleStep(-1);
+        return;
+      }
+
+      if (!isFlipped && e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleStep(1);
+        return;
+      }
 
       if (key === 's') {
         e.preventDefault();
@@ -535,8 +700,52 @@ export function FlashcardStage({
         />
       </div>
 
-      {/* Tactile 3D Flashcard */}
-      <div className="perspective-1200 relative">
+      {/* Tactile 3D Flashcard with Horizontal Swipe */}
+      <motion.div
+        data-testid="flashcard-swipe-surface"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        style={
+          reduceMotion
+            ? undefined
+            : { x: dragX, rotate: dragRotate, opacity: dragOpacity }
+        }
+        className="perspective-1200 relative touch-pan-y"
+      >
+        {studyQueue.length > 1 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 top-2 -bottom-2 rounded-2xl border border-line bg-surface-2/60"
+          />
+        )}
+
+        {/* Directional Swipe Feedback Badges */}
+        <motion.div
+          aria-hidden="true"
+          style={{ opacity: rightDragBadgeOpacity }}
+          className={`pointer-events-none absolute top-5 left-5 z-20 rounded-lg border px-3 py-1 text-xs font-bold tracking-wider uppercase shadow-sm ${
+            isFlipped
+              ? 'border-ok/60 bg-ok-soft text-ok'
+              : 'border-line bg-surface text-fg'
+          }`}
+        >
+          {isFlipped ? 'Good' : 'Prev'}
+        </motion.div>
+
+        <motion.div
+          aria-hidden="true"
+          style={{ opacity: leftDragBadgeOpacity }}
+          className={`pointer-events-none absolute top-5 right-5 z-20 rounded-lg border px-3 py-1 text-xs font-bold tracking-wider uppercase shadow-sm ${
+            isFlipped
+              ? 'border-accent/60 bg-accent-soft text-accent'
+              : 'border-line bg-surface text-fg'
+          }`}
+        >
+          {isFlipped ? 'Again' : 'Next'}
+        </motion.div>
+
         {/* Animated Hanko Rating Stamp Pop */}
         <AnimatePresence>
           {stampSeal && (
@@ -568,7 +777,7 @@ export function FlashcardStage({
           tabIndex={0}
           aria-label={isFlipped ? 'Flashcard back — press Space to flip to front' : 'Flashcard front — press Space to flip to back'}
           data-flipped={isFlipped}
-          onClick={handleFlip}
+          onClick={handleCardClick}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
@@ -713,7 +922,7 @@ export function FlashcardStage({
 
             {/* Card Footer Prompt */}
             <div className="flex items-center justify-between border-t border-line/70 pt-3 text-xs text-muted">
-              <span>Click card or press Space to flip</span>
+              <span>Click or Space to flip · Swipe or ←/→</span>
               <span className="font-mono text-[11px]">{currentCard.id}</span>
             </div>
           </div>
@@ -836,7 +1045,7 @@ export function FlashcardStage({
             )}
 
             <div className="mt-3 flex items-center justify-between border-t border-line/70 pt-2.5 text-xs text-muted">
-              <span>Rate below (1–4) or press Space to flip back</span>
+              <span>Rate (1–4) · Swipe left Again · right Good</span>
               <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
                 <Award className="h-3.5 w-3.5 text-ok" />
                 {cardProgress ? `${cardProgress.reps} reps` : 'First review'}
@@ -844,7 +1053,7 @@ export function FlashcardStage({
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* Action / SM-2 Rating Dock */}
       <div className="mt-5">

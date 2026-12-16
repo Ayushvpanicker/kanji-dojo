@@ -6,6 +6,23 @@ import { FlashcardStage } from '../components/flashcards/FlashcardStage';
 import { VOCAB_CARDS } from '../data';
 import { STORAGE_KEY } from '../hooks/useStudyStore';
 
+function dispatchPointer(
+  target: Element,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  coords: { pointerId?: number; clientX: number; clientY: number; pointerType?: string },
+) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: coords.clientX,
+    clientY: coords.clientY,
+    button: 0,
+  });
+  Object.defineProperty(event, 'pointerId', { value: coords.pointerId ?? 1 });
+  Object.defineProperty(event, 'pointerType', { value: coords.pointerType ?? 'touch' });
+  fireEvent(target, event);
+}
+
 describe('Kanji Dojo App & FlashcardStage UI', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -224,5 +241,84 @@ describe('Kanji Dojo App & FlashcardStage UI', () => {
     fireEvent.click(minchoBtn);
     expect(wordHeading.className).toContain('font-serif');
     expect(minchoBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('swipes unflipped cards left/right to navigate without flipping, and supports small taps', () => {
+    render(<App />);
+
+    const swipeSurface = screen.getByTestId('flashcard-swipe-surface');
+    const cardSurface = screen.getByRole('button', { name: /flashcard front/i });
+    expect(screen.getByText(/^Card 1 \//)).toBeInTheDocument();
+    expect(cardSurface).toHaveAttribute('data-flipped', 'false');
+
+    // Swipe left >= 90px advances to Card 2 without flipping even if a click follows
+    dispatchPointer(swipeSurface, 'pointerdown', { pointerId: 1, clientX: 240, clientY: 120 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 1, clientX: 180, clientY: 122 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 1, clientX: 110, clientY: 124 });
+    dispatchPointer(swipeSurface, 'pointerup', { pointerId: 1, clientX: 110, clientY: 124 });
+    fireEvent.click(cardSurface);
+
+    expect(screen.getByText(/^Card 2 \//)).toBeInTheDocument();
+    expect(cardSurface).toHaveAttribute('data-flipped', 'false');
+
+    // Swipe right >= 90px returns to Card 1 without flipping
+    dispatchPointer(swipeSurface, 'pointerdown', { pointerId: 2, clientX: 100, clientY: 120 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 2, clientX: 170, clientY: 120 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 2, clientX: 230, clientY: 120 });
+    dispatchPointer(swipeSurface, 'pointerup', { pointerId: 2, clientX: 230, clientY: 120 });
+
+    expect(screen.getByText(/^Card 1 \//)).toBeInTheDocument();
+    expect(cardSurface).toHaveAttribute('data-flipped', 'false');
+
+    // Small pointer tap (< 8px movement) still flips the card on click
+    dispatchPointer(cardSurface, 'pointerdown', { pointerId: 3, clientX: 200, clientY: 120 });
+    dispatchPointer(cardSurface, 'pointermove', { pointerId: 3, clientX: 203, clientY: 121 });
+    dispatchPointer(cardSurface, 'pointerup', { pointerId: 3, clientX: 203, clientY: 121 });
+    fireEvent.click(cardSurface);
+
+    expect(cardSurface).toHaveAttribute('data-flipped', 'true');
+  });
+
+  it('swipes flipped cards right to rate Good and left to rate Again', () => {
+    render(<App />);
+
+    const swipeSurface = screen.getByTestId('flashcard-swipe-surface');
+    const cardSurface = screen.getByRole('button', { name: /flashcard front/i });
+    const stats = screen.getByLabelText('Study statistics');
+
+    fireEvent.click(screen.getByRole('button', { name: /^reveal answer/i }));
+    expect(cardSurface).toHaveAttribute('data-flipped', 'true');
+
+    dispatchPointer(swipeSurface, 'pointerdown', { pointerId: 1, clientX: 100, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 1, clientX: 160, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 1, clientX: 230, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointerup', { pointerId: 1, clientX: 230, clientY: 100 });
+
+    expect(screen.getByText('1 reviewed')).toBeInTheDocument();
+    expect(within(stats).getByText('10')).toBeInTheDocument();
+    expect(cardSurface).toHaveAttribute('data-flipped', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /^reveal answer/i }));
+    expect(cardSurface).toHaveAttribute('data-flipped', 'true');
+
+    dispatchPointer(swipeSurface, 'pointerdown', { pointerId: 2, clientX: 240, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 2, clientX: 170, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointermove', { pointerId: 2, clientX: 110, clientY: 100 });
+    dispatchPointer(swipeSurface, 'pointerup', { pointerId: 2, clientX: 110, clientY: 100 });
+
+    expect(screen.getByText('2 reviewed')).toBeInTheDocument();
+    expect(within(stats).getByText('12')).toBeInTheDocument();
+  });
+
+  it('navigates between unflipped cards with ArrowRight and ArrowLeft shortcuts', () => {
+    render(<App />);
+
+    expect(screen.getByText(/^Card 1 \//)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByText(/^Card 2 \//)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByText(/^Card 1 \//)).toBeInTheDocument();
   });
 });

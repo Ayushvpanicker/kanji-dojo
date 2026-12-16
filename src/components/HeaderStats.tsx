@@ -47,6 +47,9 @@ const SHORTCUT_GROUPS = [
     title: 'Flashcards',
     items: [
       { keys: 'Space', desc: 'Flip card' },
+      { keys: '← / →', desc: 'Previous / next card (unflipped)' },
+      { keys: 'Swipe', desc: 'Next / prev card (unflipped)' },
+      { keys: 'Swipe L / R', desc: 'Again / Good (when flipped)' },
       { keys: '1 – 4', desc: 'Rate Again / Hard / Good / Easy' },
       { keys: 'A', desc: 'Speak word audio' },
       { keys: 'F', desc: 'Toggle furigana' },
@@ -291,7 +294,7 @@ export function HeaderStats({
               <div
                 role="dialog"
                 aria-label="Keyboard shortcuts"
-                className="absolute right-0 top-11 z-50 w-72 rounded-xl border border-line bg-surface p-4 shadow-lg sm:w-80"
+                className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-line bg-surface p-4 shadow-lg sm:w-[22rem]"
               >
                 <div className="mb-3 flex items-center justify-between border-b border-line pb-2">
                   <span className="font-serif text-sm font-bold text-fg">
