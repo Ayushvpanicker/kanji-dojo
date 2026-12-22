@@ -74,7 +74,14 @@ enum class StudyMode(val label: String, val shortLabel: String) {
     FLASHCARDS("Flashcards", "Cards"),
     CLOZE("Sentence Forge", "Forge"),
     RUSH("Kanji Rush", "Rush"),
+    DOJO("Dojo", "Dojo"),
     BROWSER("Vocab Deck", "Deck"),
+}
+
+enum class DojoSubTab(val label: String) {
+    DRAW("Draw"),
+    TWINS("Twins"),
+    READ("Read"),
 }
 
 enum class ThemeMode(val wireValue: String) {
@@ -187,6 +194,37 @@ data class StrokeSegment(
 )
 
 @Immutable
+data class SimilarGroup(
+    val kanji: List<String>,
+    val meanings: String,
+    val diff: String,
+)
+
+@Immutable
+data class ReadingPassage(
+    val chapterNo: Int,
+    val kanji: List<String>,
+    val japanese: String,
+    val english: String,
+)
+
+@Immutable
+data class DojoRank(
+    val titleJp: String,
+    val titleEn: String,
+    val minScore: Int,
+    val nextMinScore: Int?,
+)
+
+@Immutable
+data class Achievement(
+    val id: String,
+    val title: String,
+    val description: String,
+    val unlocked: Boolean,
+)
+
+@Immutable
 data class CardProgress(
     val cardId: String,
     val reps: Int,
@@ -225,4 +263,5 @@ data class StudyState(
     val hapticsEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
     val ttsSpeed: Float = 1.0f,
+    val totalReviewsAllTime: Int = 0,
 )

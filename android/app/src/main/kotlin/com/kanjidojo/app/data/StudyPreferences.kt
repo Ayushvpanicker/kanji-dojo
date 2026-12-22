@@ -58,8 +58,64 @@ class StudyPreferences(context: Context) {
                 reviewedToday = nextReviewedToday,
                 lastReviewDate = today,
                 dailyHistory = updatedHistory,
+                totalReviewsAllTime = state.totalReviewsAllTime + 1,
             )
         }
+
+        fun computeDojoRank(masteredCount: Int, totalReviews: Int): DojoRank {
+            val score = (masteredCount.coerceAtLeast(0) * 10) + totalReviews.coerceAtLeast(0)
+            return when {
+                score >= 600 -> DojoRank("名人", "Meijin", 600, null)
+                score >= 350 -> DojoRank("達人", "Tatsujin", 350, 600)
+                score >= 180 -> DojoRank("師範", "Shihan", 180, 350)
+                score >= 75 -> DojoRank("二段", "Nidan", 75, 180)
+                score >= 20 -> DojoRank("初段", "Shodan", 20, 75)
+                else -> DojoRank("見習い", "Apprentice", 0, 20)
+            }
+        }
+
+        fun evaluateAchievements(
+            state: StudyState,
+            masteredCount: Int,
+            bestRushScore: Int,
+        ): List<Achievement> = listOf(
+            Achievement(
+                id = "first_review",
+                title = "First Step",
+                description = "Complete your first review",
+                unlocked = state.totalReviewsAllTime >= 1 || state.progressMap.isNotEmpty(),
+            ),
+            Achievement(
+                id = "streak_3",
+                title = "3-Day Flame",
+                description = "Reach a 3-day study streak",
+                unlocked = state.streak >= 3,
+            ),
+            Achievement(
+                id = "reviews_50",
+                title = "Dedicated Scholar",
+                description = "Log 50 total reviews",
+                unlocked = state.totalReviewsAllTime >= 50,
+            ),
+            Achievement(
+                id = "rush_ace",
+                title = "Rush Ace",
+                description = "Score 100+ in Kanji Rush",
+                unlocked = bestRushScore >= 100,
+            ),
+            Achievement(
+                id = "master_10",
+                title = "Ten Seals",
+                description = "Master 10 vocabulary cards",
+                unlocked = masteredCount >= 10,
+            ),
+            Achievement(
+                id = "master_50",
+                title = "Master Fifty",
+                description = "Master 50 vocabulary cards",
+                unlocked = masteredCount >= 50,
+            ),
+        )
 
         private fun pruneHistory(
             history: Map<String, Int>,
@@ -220,6 +276,7 @@ class StudyPreferences(context: Context) {
                     hapticsEnabled = root.optBoolean("hapticsEnabled", true),
                     keepScreenOn = root.optBoolean("keepScreenOn", false),
                     ttsSpeed = root.optDouble("ttsSpeed", 1.0).toFloat().coerceIn(0.5f, 1.5f),
+                    totalReviewsAllTime = root.optInt("totalReviewsAllTime", 0).coerceAtLeast(0),
                 )
             } catch (e: JSONException) {
                 Log.w(TAG, "Malformed persisted StudyState JSON", e)
@@ -301,6 +358,7 @@ class StudyPreferences(context: Context) {
             root.put("hapticsEnabled", state.hapticsEnabled)
             root.put("keepScreenOn", state.keepScreenOn)
             root.put("ttsSpeed", state.ttsSpeed.toDouble())
+            root.put("totalReviewsAllTime", state.totalReviewsAllTime)
 
             return root.toString()
         }

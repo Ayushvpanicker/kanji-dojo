@@ -24,9 +24,11 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -56,10 +59,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kanjidojo.app.data.Achievement
+import com.kanjidojo.app.data.DojoRank
+import com.kanjidojo.app.data.MasteryStatus
 import com.kanjidojo.app.data.SrsEngine
+import com.kanjidojo.app.data.StudyPreferences
 import com.kanjidojo.app.data.StudyState
 import com.kanjidojo.app.data.ThemePreference
 import com.kanjidojo.app.ui.theme.KanjiDojoTheme
@@ -117,6 +126,19 @@ fun SettingsSheet(
         buildLastSevenDays(state)
     }
     val weekTotal = weekBars.sumOf { it.count }
+    val masteredCount = remember(state.progressMap) {
+        state.progressMap.values.count { SrsEngine.getMasteryStatus(it) == MasteryStatus.MASTERED }
+    }
+    val bestRushScore = remember(state.rushHighScores) {
+        state.rushHighScores.values.maxOrNull() ?: 0
+    }
+    val dojoScore = masteredCount * 10 + state.totalReviewsAllTime
+    val dojoRank = remember(masteredCount, state.totalReviewsAllTime) {
+        StudyPreferences.computeDojoRank(masteredCount, state.totalReviewsAllTime)
+    }
+    val achievements = remember(state, masteredCount, bestRushScore) {
+        StudyPreferences.evaluateAchievements(state, masteredCount, bestRushScore)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -167,6 +189,19 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = colors.line)
             Spacer(modifier = Modifier.height(14.dp))
+
+            SectionHeader(
+                title = "DOJO RANK & MILESTONES",
+                trailing = "$dojoScore pts",
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            DojoRankMilestonesCard(
+                rank = dojoRank,
+                score = dojoScore,
+                achievements = achievements,
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             SectionHeader(
                 title = "7-DAY STUDY ACTIVITY",
@@ -659,6 +694,142 @@ private fun SectionHeader(
                     color = colors.muted,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun DojoRankMilestonesCard(
+    rank: DojoRank,
+    score: Int,
+    achievements: List<Achievement>,
+) {
+    val colors = KanjiDojoTheme.colors
+    val nextMin = rank.nextMinScore
+    val rankFraction = if (nextMin != null && nextMin > rank.minScore) {
+        ((score - rank.minScore).toFloat() / (nextMin - rank.minScore).toFloat()).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surface2.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, colors.line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.accentSoft,
+                    border = BorderStroke(1.5.dp, colors.accent),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = rank.titleJp,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = if (rank.titleJp.length >= 3) 13.sp else 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "${rank.titleJp} · ${rank.titleEn}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.fg,
+                        )
+                        Text(
+                            text = if (nextMin != null) "$score / $nextMin" else "MAX",
+                            style = TextStyle(
+                                fontFamily = MonoFontFamily,
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum",
+                                color = colors.muted,
+                            ),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { rankFraction },
+                        color = colors.accent,
+                        trackColor = colors.line,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            achievements.chunked(2).forEach { pair ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    pair.forEach { ach ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (ach.unlocked) colors.okSoft else colors.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (ach.unlocked) colors.ok.copy(alpha = 0.55f) else colors.line,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (ach.unlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+                                    contentDescription = if (ach.unlocked) "Unlocked" else "Locked",
+                                    tint = if (ach.unlocked) colors.ok else colors.muted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ach.title,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (ach.unlocked) colors.fg else colors.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = ach.description,
+                                        fontSize = 10.sp,
+                                        color = colors.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

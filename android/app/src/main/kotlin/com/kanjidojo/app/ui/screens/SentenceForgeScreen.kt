@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -306,14 +308,20 @@ fun SentenceForgeScreen(
     val isCorrect = selectedId == activeQuestion.card.id
     val accuracy = if (stats.answered > 0) ((stats.correct * 100f) / stats.answered).toInt() else 100
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        val horizontalPad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = horizontalPad, vertical = 14.dp)
+                .padding(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         // Session Telemetry Header
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -777,6 +785,7 @@ fun SentenceForgeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

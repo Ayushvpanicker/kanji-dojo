@@ -112,6 +112,12 @@ class MainActivity : ComponentActivity() {
         applyStateSideEffects(loaded)
 
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         setContent {
             KanjiDojoApp(
                 repository = repository,
@@ -135,6 +141,7 @@ class MainActivity : ComponentActivity() {
                 statusMessage = statusMessage,
                 onDismissStatusMessage = { statusMessage = null },
                 onSpeak = { text -> speechHelper.speak(text) },
+                onStopSpeech = { speechHelper.stop() },
             )
         }
     }

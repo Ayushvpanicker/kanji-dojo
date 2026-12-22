@@ -12,6 +12,8 @@ class KanjiRepository(
     val kanjiList: List<KanjiEntry>,
     val vocabCards: List<VocabCard>,
     val strokes: Map<String, List<StrokeSegment>>,
+    val similarGroups: List<SimilarGroup> = emptyList(),
+    val readingPassages: List<ReadingPassage> = emptyList(),
 ) {
     val vocabById: Map<String, VocabCard> = vocabCards.associateBy { it.id }
 
@@ -78,6 +80,8 @@ class KanjiRepository(
             val chapters: Map<JlptLevel, List<ChapterInfo>>,
             val kanjiList: List<KanjiEntry>,
             val vocabCards: List<VocabCard>,
+            val similarGroups: List<SimilarGroup> = emptyList(),
+            val readingPassages: List<ReadingPassage> = emptyList(),
         )
 
         fun fromAssets(assetManager: AssetManager): KanjiRepository {
@@ -100,6 +104,8 @@ class KanjiRepository(
                 kanjiList = parsedVocab.kanjiList,
                 vocabCards = parsedVocab.vocabCards,
                 strokes = parsedStrokes,
+                similarGroups = parsedVocab.similarGroups,
+                readingPassages = parsedVocab.readingPassages,
             )
         }
 
@@ -116,8 +122,10 @@ class KanjiRepository(
 
                 val kanjiList = parseKanjiArray(root.optJSONArray("kanji"))
                 val vocabList = parseVocabArray(root.optJSONArray("vocab"))
+                val similarGroups = parseSimilarArray(root.optJSONArray("similar"))
+                val readingPassages = parsePassagesArray(root.optJSONArray("passages"))
 
-                ParsedVocab(chaptersMap, kanjiList, vocabList)
+                ParsedVocab(chaptersMap, kanjiList, vocabList, similarGroups, readingPassages)
             } catch (e: JSONException) {
                 Log.w(TAG, "Failed to parse vocab.json", e)
                 ParsedVocab(emptyMap(), emptyList(), emptyList())
@@ -245,6 +253,43 @@ class KanjiRepository(
             return list
         }
 
+        private fun parseSimilarArray(array: JSONArray?): List<SimilarGroup> {
+            if (array == null) return emptyList()
+            val list = ArrayList<SimilarGroup>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val kanji = jsonArrayToStringList(obj.optJSONArray("kanji"))
+                if (kanji.isEmpty()) continue
+                list.add(
+                    SimilarGroup(
+                        kanji = kanji,
+                        meanings = obj.optString("meanings", ""),
+                        diff = obj.optString("diff", ""),
+                    ),
+                )
+            }
+            return list
+        }
+
+        private fun parsePassagesArray(array: JSONArray?): List<ReadingPassage> {
+            if (array == null) return emptyList()
+            val list = ArrayList<ReadingPassage>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val japanese = obj.optString("japanese", "")
+                if (japanese.isEmpty()) continue
+                list.add(
+                    ReadingPassage(
+                        chapterNo = obj.optInt("chapterNo", i + 1),
+                        kanji = jsonArrayToStringList(obj.optJSONArray("kanji")),
+                        japanese = japanese,
+                        english = obj.optString("english", ""),
+                    ),
+                )
+            }
+            return list.sortedBy { it.chapterNo }
+        }
+
         private fun jsonArrayToStringList(array: JSONArray?): List<String> {
             if (array == null) return emptyList()
             val list = ArrayList<String>(array.length())
@@ -370,6 +415,28 @@ class KanjiRepository(
                 StrokeSegment("M64.25,42.59c1,1.07,1.5,2.41,1.5,3.96c0,5.98,0.5,35.17,0.25,41.15", 64.2f, 42.6f, 65.9f, 65f, 66f, 87.7f),
                 StrokeSegment("M45.25,63.69c1.03,0.53,4.42,0.34,5.47,0.23c12.58-1.32,17.02-1.73,31.14-2.61c1.28-0.08,4.1-0.22,6.02,0.25", 45.2f, 63.7f, 66.5f, 62.4f, 87.9f, 61.6f),
                 StrokeSegment("M35.5,90.36c2.36,0.52,5.24,0.51,7.94,0.25c13.02-1.23,35.55-2.61,47.17-2.65c2.83-0.01,6.23,0.45,7.64,0.88", 35.5f, 90.4f, 66.9f, 88.9f, 98.2f, 88.8f),
+            ),
+        )
+
+        val previewSimilarGroups: List<SimilarGroup> = listOf(
+            SimilarGroup(
+                kanji = listOf("未", "末"),
+                meanings = "未 (ミ, not yet) · 末 (すえ・マツ, end)",
+                diff = "未: top line SHORT (未来 みらい) · 末: top line LONG (週末 しゅうまつ)",
+            ),
+            SimilarGroup(
+                kanji = listOf("持", "待", "特"),
+                meanings = "持 (も-つ・ジ, hold) · 待 (ま-つ・タイ, wait) · 特 (トク, special)",
+                diff = "持: hand radical 扌 · 待: going radical 彳 · 特: cow radical 牛",
+            ),
+        )
+
+        val previewPassages: List<ReadingPassage> = listOf(
+            ReadingPassage(
+                chapterNo = 1,
+                kanji = listOf("起", "住", "洗"),
+                japanese = "毎朝六時に起きて、湯を沸かして顔を洗います。",
+                english = "I get up at six every morning, heat water, and wash my face.",
             ),
         )
     }

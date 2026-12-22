@@ -170,6 +170,9 @@ class SrsEngineTest {
             assertEquals(SrsEngine.getTodayDateKey(dayMillis, defaultZone), state.lastReviewDate)
         }
 
+        // 2 reviews on day1 + 8 reviews on subsequent days = 10 all-time reviews across day rollovers
+        assertEquals(10, state.totalReviewsAllTime)
+
         assertEquals(7, state.dailyHistory.size)
         assertFalse(state.dailyHistory.containsKey(day1Key))
         val day2Key = SrsEngine.getTodayDateKey(
@@ -199,5 +202,75 @@ class SrsEngineTest {
         // Target 08:00 (already passed today) -> 17h 30m later (next day 08:00)
         val nextDayDelay = ReminderScheduler.computeInitialDelayMillis(8, 0, nowMillis, utcZone)
         assertEquals(17L * hourMs + 30L * minuteMs, nextDayDelay)
+    }
+
+    @Test
+    fun computeDojoRankProgressesThroughAllSixRanks() {
+        val apprentice = StudyPreferences.computeDojoRank(masteredCount = 0, totalReviews = 0)
+        assertEquals("見習い", apprentice.titleJp)
+        assertEquals("Apprentice", apprentice.titleEn)
+        assertEquals(0, apprentice.minScore)
+        assertEquals(20, apprentice.nextMinScore)
+
+        val shodan = StudyPreferences.computeDojoRank(masteredCount = 2, totalReviews = 0)
+        assertEquals("初段", shodan.titleJp)
+        assertEquals("Shodan", shodan.titleEn)
+        assertEquals(20, shodan.minScore)
+        assertEquals(75, shodan.nextMinScore)
+
+        val nidan = StudyPreferences.computeDojoRank(masteredCount = 5, totalReviews = 25)
+        assertEquals("二段", nidan.titleJp)
+        assertEquals("Nidan", nidan.titleEn)
+        assertEquals(75, nidan.minScore)
+        assertEquals(180, nidan.nextMinScore)
+
+        val shihan = StudyPreferences.computeDojoRank(masteredCount = 10, totalReviews = 80)
+        assertEquals("師範", shihan.titleJp)
+        assertEquals("Shihan", shihan.titleEn)
+        assertEquals(180, shihan.minScore)
+        assertEquals(350, shihan.nextMinScore)
+
+        val tatsujin = StudyPreferences.computeDojoRank(masteredCount = 25, totalReviews = 100)
+        assertEquals("達人", tatsujin.titleJp)
+        assertEquals("Tatsujin", tatsujin.titleEn)
+        assertEquals(350, tatsujin.minScore)
+        assertEquals(600, tatsujin.nextMinScore)
+
+        val meijin = StudyPreferences.computeDojoRank(masteredCount = 50, totalReviews = 100)
+        assertEquals("名人", meijin.titleJp)
+        assertEquals("Meijin", meijin.titleEn)
+        assertEquals(600, meijin.minScore)
+        assertEquals(null, meijin.nextMinScore)
+    }
+
+    @Test
+    fun evaluateAchievementsUnlocksMilestonesAccurately() {
+        val fresh = StudyPreferences.evaluateAchievements(
+            state = StudyState(),
+            masteredCount = 0,
+            bestRushScore = 0,
+        )
+        assertEquals(6, fresh.size)
+        assertTrue(fresh.none { it.unlocked })
+
+        val midUnlocked = StudyPreferences.evaluateAchievements(
+            state = StudyState(totalReviewsAllTime = 50, streak = 3),
+            masteredCount = 10,
+            bestRushScore = 100,
+        ).associateBy { it.id }
+
+        assertTrue(midUnlocked.getValue("first_review").unlocked)
+        assertTrue(midUnlocked.getValue("streak_3").unlocked)
+        assertTrue(midUnlocked.getValue("reviews_50").unlocked)
+        assertTrue(midUnlocked.getValue("rush_ace").unlocked)
+        assertTrue(midUnlocked.getValue("master_10").unlocked)
+        assertFalse(midUnlocked.getValue("master_50").unlocked)
+
+        val allUnlocked = StudyPreferences.evaluateAchievements(
+            state = StudyState(totalReviewsAllTime = 50, streak = 3),
+            masteredCount = 50,
+            bestRushScore = 120,
+        )
+        assertTrue(allUnlocked.all { it.unlocked })
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -370,14 +372,21 @@ fun KanjiRushScreen(
     val totalAttempts = pairsMatched + mistakes
     val accuracy = if (totalAttempts > 0) ((pairsMatched * 100f) / totalAttempts).toInt() else 100
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        val horizontalPad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        val columnGap = if (maxWidth < 360.dp) 8.dp else 10.dp
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = horizontalPad, vertical = 14.dp)
+                .padding(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         // Header & Speed Controls
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -654,7 +663,7 @@ fun KanjiRushScreen(
             // 6-Pair Matching Board (2 columns side-by-side)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(columnGap),
             ) {
                 Column(
                     modifier = Modifier.weight(0.95f),
@@ -827,6 +836,7 @@ fun KanjiRushScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -12,19 +12,30 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.LightMode
@@ -36,6 +47,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +91,7 @@ import com.kanjidojo.app.ui.components.KanjiStrokeDialog
 import com.kanjidojo.app.ui.components.SettingsSheet
 import com.kanjidojo.app.ui.screens.FlashcardScreen
 import com.kanjidojo.app.ui.screens.KanjiRushScreen
+import com.kanjidojo.app.ui.screens.PracticeDojoScreen
 import com.kanjidojo.app.ui.screens.SentenceForgeScreen
 import com.kanjidojo.app.ui.screens.VocabBrowserScreen
 import com.kanjidojo.app.ui.theme.KanjiDojoTheme
@@ -95,6 +111,7 @@ private data class UndoSnapshot(
     val prevReviewedToday: Int,
     val prevLastReviewDate: String?,
     val prevDailyHistory: Map<String, Int>,
+    val prevTotalReviewsAllTime: Int,
 )
 
 private val PAT_TIPS = listOf(
@@ -103,6 +120,14 @@ private val PAT_TIPS = listOf(
     MascotMessage("声に出して読むと記憶に残るコン！", "Tap the audio button to hear pronunciation."),
     MascotMessage("例文で覚えるのがコツ！", "Try Sentence Forge to practice in context."),
     MascotMessage("集中タイム！今日もえらいコン！", "Great focus today — keep going!"),
+)
+
+private val NAV_ITEMS = listOf(
+    Triple(StudyMode.FLASHCARDS, "Cards", Icons.Rounded.Style),
+    Triple(StudyMode.CLOZE, "Forge", Icons.Rounded.EditNote),
+    Triple(StudyMode.RUSH, "Rush", Icons.Rounded.Bolt),
+    Triple(StudyMode.DOJO, "Dojo", Icons.Rounded.Brush),
+    Triple(StudyMode.BROWSER, "Deck", Icons.AutoMirrored.Rounded.MenuBook),
 )
 
 @Composable
@@ -120,6 +145,7 @@ fun KanjiDojoApp(
     statusMessage: String? = null,
     onDismissStatusMessage: () -> Unit = {},
     onSpeak: (String) -> Unit = {},
+    onStopSpeech: () -> Unit = {},
 ) {
     var state by remember { mutableStateOf(initialState) }
     var undoStack by remember { mutableStateOf<List<UndoSnapshot>>(emptyList()) }
@@ -205,6 +231,7 @@ fun KanjiDojoApp(
             prevReviewedToday = state.reviewedToday,
             prevLastReviewDate = state.lastReviewDate,
             prevDailyHistory = state.dailyHistory,
+            prevTotalReviewsAllTime = state.totalReviewsAllTime,
         )
         undoStack = undoStack.takeLast(MAX_UNDO_HISTORY - 1) + snapshot
 
@@ -241,6 +268,7 @@ fun KanjiDojoApp(
                 reviewedToday = last.prevReviewedToday,
                 lastReviewDate = last.prevLastReviewDate,
                 dailyHistory = last.prevDailyHistory,
+                totalReviewsAllTime = last.prevTotalReviewsAllTime,
             )
         }
         return last.cardId
@@ -293,137 +321,197 @@ fun KanjiDojoApp(
     KanjiDojoTheme(darkTheme = darkTheme) {
         val colors = KanjiDojoTheme.colors
 
-        Scaffold(
-            containerColor = colors.bg,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            topBar = {
-                KanjiTopBar(
-                    xp = effectiveDailyXp,
-                    streak = state.streak,
-                    dueCount = dueCount,
-                    reviewedToday = effectiveReviewedToday,
-                    dailyGoal = state.dailyGoal,
-                    isDark = colors.isDark,
-                    onOpenDeck = { deckSheetOpen = true },
-                    onOpenSettings = { settingsSheetOpen = true },
-                    onToggleTheme = {
-                        val nextPref = if (colors.isDark) ThemePreference.LIGHT else ThemePreference.DARK
-                        val nextLegacy = if (colors.isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                        updateState { current ->
-                            current.copy(themePreference = nextPref, theme = nextLegacy)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpanded = maxWidth >= 600.dp
+            val isNarrowPhone = maxWidth < 380.dp
+            val isShortLandscape = maxHeight < 500.dp
+
+            Scaffold(
+                containerColor = colors.bg,
+                contentWindowInsets = WindowInsets(0),
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                topBar = {
+                    KanjiTopBar(
+                        xp = effectiveDailyXp,
+                        streak = state.streak,
+                        dueCount = dueCount,
+                        reviewedToday = effectiveReviewedToday,
+                        dailyGoal = state.dailyGoal,
+                        isDark = colors.isDark,
+                        isCompactWidth = isNarrowPhone,
+                        onOpenDeck = { deckSheetOpen = true },
+                        onOpenSettings = { settingsSheetOpen = true },
+                        onToggleTheme = {
+                            val nextPref = if (colors.isDark) ThemePreference.LIGHT else ThemePreference.DARK
+                            val nextLegacy = if (colors.isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                            updateState { current ->
+                                current.copy(themePreference = nextPref, theme = nextLegacy)
+                            }
+                        },
+                    )
+                },
+                bottomBar = {
+                    if (!isExpanded) {
+                        KanjiBottomNav(
+                            selectedMode = mode,
+                            onSelectMode = { mode = it },
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    if (isExpanded) {
+                        KanjiNavRail(
+                            selectedMode = mode,
+                            onSelectMode = { mode = it },
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(
+                                if (isExpanded) {
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)
+                                } else {
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                                },
+                            )
+                            .imePadding(),
+                    ) {
+                        JapaneseBackdrop(isDark = colors.isDark)
+
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 820.dp)
+                                    .fillMaxSize(),
+                            ) {
+                                AnimatedContent(
+                                    targetState = mode,
+                                    transitionSpec = {
+                                        fadeIn(tween(200, easing = M3Decel)) togetherWith fadeOut(tween(140))
+                                    },
+                                    label = "StudyModeSwitch",
+                                ) { activeMode ->
+                                    when (activeMode) {
+                                        StudyMode.FLASHCARDS -> FlashcardScreen(
+                                            activeDeckCards = activeDeckCards,
+                                            studyQueue = studyQueue,
+                                            studyFilter = state.studyFilter,
+                                            progressMap = state.progressMap,
+                                            starredIds = state.starredIds,
+                                            cardDirection = state.cardDirection,
+                                            furiganaVisible = state.furiganaVisible,
+                                            kanjiFontStyle = state.kanjiFontStyle,
+                                            canUndo = undoStack.isNotEmpty(),
+                                            repository = repository,
+                                            onRateCard = ::rateCard,
+                                            onUndo = ::undoLastRating,
+                                            onToggleStar = ::toggleStar,
+                                            onToggleFurigana = {
+                                                updateState { it.copy(furiganaVisible = !it.furiganaVisible) }
+                                            },
+                                            onChangeDirection = { direction ->
+                                                updateState { it.copy(cardDirection = direction) }
+                                            },
+                                            onChangeFontStyle = { fontStyle ->
+                                                updateState { it.copy(kanjiFontStyle = fontStyle) }
+                                            },
+                                            onSelectStudyFilter = { filter ->
+                                                updateState { it.copy(studyFilter = filter) }
+                                            },
+                                            onInspectKanji = { kanji, level ->
+                                                inspectedKanji = kanji to level
+                                            },
+                                            onSpeak = onSpeak,
+                                            onStopSpeech = onStopSpeech,
+                                            onMoodChange = { mood, message -> updateMascot(mood, message) },
+                                            hapticsEnabled = state.hapticsEnabled,
+                                        )
+
+                                        StudyMode.CLOZE -> SentenceForgeScreen(
+                                            cards = activeDeckCards,
+                                            fallbackPool = repository.vocabCards,
+                                            kanjiFontStyle = state.kanjiFontStyle,
+                                            hapticsEnabled = state.hapticsEnabled,
+                                            onSpeak = onSpeak,
+                                            onInspectKanji = { kanji, level ->
+                                                inspectedKanji = kanji to level
+                                            },
+                                            onRecordAnswer = { _, isCorrect ->
+                                                if (isCorrect) addXpAndReview(5, recordReview = true)
+                                            },
+                                            onMoodChange = ::updateMascot,
+                                        )
+
+                                        StudyMode.RUSH -> KanjiRushScreen(
+                                            cards = activeDeckCards,
+                                            fallbackPool = repository.vocabCards,
+                                            bestScore = bestRushScore,
+                                            kanjiFontStyle = state.kanjiFontStyle,
+                                            hapticsEnabled = state.hapticsEnabled,
+                                            onRecordScore = ::recordRushScore,
+                                            onSpeak = onSpeak,
+                                            onMoodChange = ::updateMascot,
+                                        )
+
+                                        StudyMode.DOJO -> PracticeDojoScreen(
+                                            activeDeckCards = activeDeckCards,
+                                            repository = repository,
+                                            kanjiFontStyle = state.kanjiFontStyle,
+                                            hapticsEnabled = state.hapticsEnabled,
+                                            onInspectKanji = { kanji, level ->
+                                                inspectedKanji = kanji to level
+                                            },
+                                            onSpeak = onSpeak,
+                                            onStopSpeech = onStopSpeech,
+                                            onEarnXp = { amount -> addXpAndReview(amount, recordReview = true) },
+                                            onMoodChange = { mood, message -> updateMascot(mood, message) },
+                                        )
+
+                                        StudyMode.BROWSER -> VocabBrowserScreen(
+                                            cards = activeDeckCards,
+                                            progressMap = state.progressMap,
+                                            starredIds = state.starredIds,
+                                            kanjiFontStyle = state.kanjiFontStyle,
+                                            onToggleStar = ::toggleStar,
+                                            onSpeak = onSpeak,
+                                            onInspectKanji = { kanji, level ->
+                                                inspectedKanji = kanji to level
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    },
-                )
-            },
-            bottomBar = {
-                KanjiBottomNav(
-                    selectedMode = mode,
-                    onSelectMode = { mode = it },
-                )
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                JapaneseBackdrop(isDark = colors.isDark)
 
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = {
-                        fadeIn(tween(200, easing = M3Decel)) togetherWith fadeOut(tween(140))
-                    },
-                    label = "StudyModeSwitch",
-                ) { activeMode ->
-                    when (activeMode) {
-                        StudyMode.FLASHCARDS -> FlashcardScreen(
-                            activeDeckCards = activeDeckCards,
-                            studyQueue = studyQueue,
-                            studyFilter = state.studyFilter,
-                            progressMap = state.progressMap,
-                            starredIds = state.starredIds,
-                            cardDirection = state.cardDirection,
-                            furiganaVisible = state.furiganaVisible,
-                            kanjiFontStyle = state.kanjiFontStyle,
-                            canUndo = undoStack.isNotEmpty(),
-                            repository = repository,
-                            onRateCard = ::rateCard,
-                            onUndo = ::undoLastRating,
-                            onToggleStar = ::toggleStar,
-                            onToggleFurigana = {
-                                updateState { it.copy(furiganaVisible = !it.furiganaVisible) }
+                        ChibiSensei(
+                            mood = mascotMood,
+                            message = mascotMessage,
+                            onPat = {
+                                val tip = PAT_TIPS[patCount % PAT_TIPS.size]
+                                val nextMood = if (patCount % 3 == 2) MascotMood.CELEBRATE else MascotMood.HAPPY
+                                patCount += 1
+                                updateMascot(nextMood, tip)
                             },
-                            onChangeDirection = { direction ->
-                                updateState { it.copy(cardDirection = direction) }
-                            },
-                            onChangeFontStyle = { fontStyle ->
-                                updateState { it.copy(kanjiFontStyle = fontStyle) }
-                            },
-                            onSelectStudyFilter = { filter ->
-                                updateState { it.copy(studyFilter = filter) }
-                            },
-                            onInspectKanji = { kanji, level ->
-                                inspectedKanji = kanji to level
-                            },
-                            onSpeak = onSpeak,
-                            onMoodChange = { mood, message -> updateMascot(mood, message) },
-                            hapticsEnabled = state.hapticsEnabled,
-                        )
-
-                        StudyMode.CLOZE -> SentenceForgeScreen(
-                            cards = activeDeckCards,
-                            fallbackPool = repository.vocabCards,
-                            kanjiFontStyle = state.kanjiFontStyle,
-                            hapticsEnabled = state.hapticsEnabled,
-                            onSpeak = onSpeak,
-                            onInspectKanji = { kanji, level ->
-                                inspectedKanji = kanji to level
-                            },
-                            onRecordAnswer = { _, isCorrect ->
-                                if (isCorrect) addXpAndReview(5, recordReview = true)
-                            },
-                            onMoodChange = ::updateMascot,
-                        )
-
-                        StudyMode.RUSH -> KanjiRushScreen(
-                            cards = activeDeckCards,
-                            fallbackPool = repository.vocabCards,
-                            bestScore = bestRushScore,
-                            kanjiFontStyle = state.kanjiFontStyle,
-                            hapticsEnabled = state.hapticsEnabled,
-                            onRecordScore = ::recordRushScore,
-                            onSpeak = onSpeak,
-                            onMoodChange = ::updateMascot,
-                        )
-
-                        StudyMode.BROWSER -> VocabBrowserScreen(
-                            cards = activeDeckCards,
-                            progressMap = state.progressMap,
-                            starredIds = state.starredIds,
-                            kanjiFontStyle = state.kanjiFontStyle,
-                            onToggleStar = ::toggleStar,
-                            onSpeak = onSpeak,
-                            onInspectKanji = { kanji, level ->
-                                inspectedKanji = kanji to level
-                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(
+                                    end = if (isShortLandscape) 8.dp else 12.dp,
+                                    bottom = if (isShortLandscape) 6.dp else 12.dp,
+                                ),
                         )
                     }
                 }
-
-                ChibiSensei(
-                    mood = mascotMood,
-                    message = mascotMessage,
-                    onPat = {
-                        val tip = PAT_TIPS[patCount % PAT_TIPS.size]
-                        val nextMood = if (patCount % 3 == 2) MascotMood.CELEBRATE else MascotMood.HAPPY
-                        patCount += 1
-                        updateMascot(nextMood, tip)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 12.dp),
-                )
             }
         }
 
@@ -495,6 +583,7 @@ fun KanjiDojoApp(
                             reviewedToday = 0,
                             lastReviewDate = null,
                             dailyHistory = emptyMap(),
+                            totalReviewsAllTime = 0,
                         )
                     }
                 },
@@ -526,6 +615,7 @@ private fun KanjiTopBar(
     reviewedToday: Int,
     dailyGoal: Int,
     isDark: Boolean,
+    isCompactWidth: Boolean,
     onOpenDeck: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -540,14 +630,17 @@ private fun KanjiTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .padding(horizontal = if (isCompactWidth) 10.dp else 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -565,25 +658,39 @@ private fun KanjiTopBar(
                         )
                     }
 
-                    Column {
+                    if (isCompactWidth) {
                         Text(
-                            text = "漢字道場",
+                            text = "Kanji Dojo",
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.fg,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "${reviewedToday}/${dailyGoal} goal · ${dueCount} due",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (goalMet) colors.ok else colors.muted,
-                        )
+                    } else {
+                        Column {
+                            Text(
+                                text = "漢字道場",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.fg,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${reviewedToday}/${dailyGoal} goal · ${dueCount} due",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (goalMet) colors.ok else colors.muted,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 4.dp else 6.dp),
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -591,7 +698,10 @@ private fun KanjiTopBar(
                         border = BorderStroke(1.dp, colors.line),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompactWidth) 7.dp else 8.dp,
+                                vertical = 6.dp,
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -687,14 +797,11 @@ private fun KanjiBottomNav(
         NavigationBar(
             containerColor = colors.surface,
             tonalElevation = 0.dp,
+            windowInsets = WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+            ),
         ) {
-            val items = listOf(
-                Triple(StudyMode.FLASHCARDS, "Cards", Icons.Rounded.Style),
-                Triple(StudyMode.CLOZE, "Forge", Icons.Rounded.EditNote),
-                Triple(StudyMode.RUSH, "Rush", Icons.Rounded.Bolt),
-                Triple(StudyMode.BROWSER, "Deck", Icons.AutoMirrored.Rounded.MenuBook),
-            )
-            items.forEach { (tabMode, label, icon) ->
+            NAV_ITEMS.forEach { (tabMode, label, icon) ->
                 val selected = selectedMode == tabMode
                 NavigationBarItem(
                     selected = selected,
@@ -709,6 +816,8 @@ private fun KanjiBottomNav(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(
@@ -724,6 +833,59 @@ private fun KanjiBottomNav(
     }
 }
 
+@Composable
+private fun KanjiNavRail(
+    selectedMode: StudyMode,
+    onSelectMode: (StudyMode) -> Unit,
+) {
+    val colors = KanjiDojoTheme.colors
+    Row(modifier = Modifier.fillMaxHeight()) {
+        NavigationRail(
+            containerColor = colors.surface,
+            windowInsets = WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Start + WindowInsetsSides.Bottom,
+            ),
+            modifier = Modifier.fillMaxHeight(),
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            NAV_ITEMS.forEach { (tabMode, label, icon) ->
+                val selected = selectedMode == tabMode
+                NavigationRailItem(
+                    selected = selected,
+                    onClick = { onSelectMode(tabMode) },
+                    icon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tabMode.label,
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = colors.accent,
+                        selectedTextColor = colors.accent,
+                        indicatorColor = colors.accentSoft,
+                        unselectedIconColor = colors.muted,
+                        unselectedTextColor = colors.muted,
+                    ),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(colors.line),
+        )
+    }
+}
+
 private fun createPreviewRepository(): KanjiRepository {
     val chaptersByLevel = mapOf(
         JlptLevel.N3 to KanjiRepository.previewChapters.filter { it.level == JlptLevel.N3 },
@@ -734,6 +896,8 @@ private fun createPreviewRepository(): KanjiRepository {
         kanjiList = KanjiRepository.previewKanjiMap.values.toList(),
         vocabCards = KanjiRepository.previewSampleCards,
         strokes = KanjiRepository.previewStrokes,
+        similarGroups = KanjiRepository.previewSimilarGroups,
+        readingPassages = KanjiRepository.previewPassages,
     )
 }
 
@@ -797,5 +961,36 @@ fun KanjiRushPreview() {
             rushHighScores = mapOf("best" to 240),
         ),
         initialMode = StudyMode.RUSH,
+    )
+}
+
+@Preview(showBackground = true, name = "Practice Dojo")
+@Composable
+fun PracticeDojoPreview() {
+    KanjiDojoApp(
+        repository = createPreviewRepository(),
+        initialState = StudyState(
+            theme = ThemeMode.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            studyFilter = StudyFilter.ALL,
+        ),
+        initialMode = StudyMode.DOJO,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 840, heightDp = 500, name = "Tablet Landscape")
+@Composable
+fun TabletLandscapePreview() {
+    KanjiDojoApp(
+        repository = createPreviewRepository(),
+        initialState = StudyState(
+            theme = ThemeMode.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            dailyXp = 90,
+            streak = 5,
+            reviewedToday = 15,
+            studyFilter = StudyFilter.ALL,
+        ),
+        initialMode = StudyMode.FLASHCARDS,
     )
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -81,7 +83,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kanjidojo.app.data.CardDirection
@@ -128,6 +132,7 @@ fun FlashcardScreen(
     onSelectStudyFilter: (StudyFilter) -> Unit,
     onInspectKanji: (String, JlptLevel?) -> Unit,
     onSpeak: (String) -> Unit,
+    onStopSpeech: () -> Unit = {},
     onMoodChange: (MascotMood, MascotMessage) -> Unit = { _, _ -> },
     hapticsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -143,6 +148,7 @@ fun FlashcardScreen(
     var sessionReviewed by remember { mutableIntStateOf(0) }
     var sessionCompleted by remember { mutableStateOf(false) }
     var activeStamp by remember { mutableStateOf<SrsRating?>(null) }
+    var autoListenActive by remember { mutableStateOf(false) }
 
     val safeIndex = if (studyQueue.isNotEmpty()) cursorIndex.coerceIn(0, studyQueue.lastIndex) else 0
     val currentCard = if (!sessionCompleted) studyQueue.getOrNull(safeIndex) else null
@@ -164,6 +170,32 @@ fun FlashcardScreen(
         if (activeStamp != null) {
             delay(720L)
             activeStamp = null
+        }
+    }
+
+    LaunchedEffect(autoListenActive, currentCard?.id, studyQueue.size) {
+        val card = currentCard
+        if (!autoListenActive || card == null) {
+            if (card == null) autoListenActive = false
+            return@LaunchedEffect
+        }
+        onSpeak(card.word)
+        delay(2200L)
+        if (!autoListenActive) return@LaunchedEffect
+        isFlipped = true
+        onMoodChange(
+            MascotMood.THINKING,
+            MascotMessage("聞いてみよう！", "Auto-listen: check reading & sentence"),
+        )
+        onSpeak(card.sentence.ifEmpty { card.word })
+        delay(2800L)
+        if (!autoListenActive) return@LaunchedEffect
+        if (studyQueue.size > 1) {
+            isFlipped = false
+            showContextClue = false
+            cursorIndex = (safeIndex + 1) % studyQueue.size
+        } else {
+            autoListenActive = false
         }
     }
 
@@ -293,65 +325,93 @@ fun FlashcardScreen(
     val swipeThresholdPx = with(density) { 86.dp.toPx() }
     val badgeMaxPx = with(density) { 104.dp.toPx() }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Card ${safeIndex + 1} / ${studyQueue.size}",
-                    fontFamily = MonoFontFamily,
-                    fontSize = 12.sp,
-                    color = colors.muted,
-                )
-                Text(
-                    text = "$sessionReviewed reviewed",
-                    fontFamily = MonoFontFamily,
-                    fontSize = 12.sp,
-                    color = colors.ok,
-                )
-            }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val cardMinHeight: Dp = when {
+            maxHeight < 500.dp -> 260.dp
+            maxWidth < 360.dp -> 340.dp
+            maxWidth >= 600.dp -> 430.dp
+            else -> 390.dp
+        }
+        val frontWordSize: TextUnit = when {
+            maxHeight < 500.dp || maxWidth < 360.dp -> 34.sp
+            maxWidth >= 600.dp -> 50.sp
+            else -> 42.sp
+        }
+        val backReadingSize: TextUnit = when {
+            maxWidth < 360.dp -> 24.sp
+            maxWidth >= 600.dp -> 32.sp
+            else -> 28.sp
+        }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (maxWidth < 360.dp) 12.dp else 16.dp, vertical = 10.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                SmallControlChip(
-                    label = if (cardDirection == CardDirection.JP_TO_EN) "JP → EN" else "EN → JP",
-                    icon = Icons.Rounded.SwapHoriz,
-                    active = false,
-                    onClick = {
-                        onChangeDirection(
-                            if (cardDirection == CardDirection.JP_TO_EN) {
-                                CardDirection.EN_TO_JP
-                            } else {
-                                CardDirection.JP_TO_EN
-                            },
-                        )
-                    },
-                )
-                SmallControlChip(
-                    label = "Furi",
-                    icon = if (furiganaVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    active = furiganaVisible,
-                    onClick = onToggleFurigana,
-                )
-                SmallControlChip(
-                    label = "Undo",
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    active = false,
-                    enabled = canUndo,
-                    onClick = ::handleUndo,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Card ${safeIndex + 1} / ${studyQueue.size}",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                    )
+                    Text(
+                        text = "$sessionReviewed reviewed",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 12.sp,
+                        color = colors.ok,
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SmallControlChip(
+                        label = if (autoListenActive) "Listening" else "Listen",
+                        icon = Icons.Rounded.Headphones,
+                        active = autoListenActive,
+                        onClick = {
+                            val next = !autoListenActive
+                            autoListenActive = next
+                            if (!next) onStopSpeech()
+                        },
+                    )
+                    SmallControlChip(
+                        label = if (cardDirection == CardDirection.JP_TO_EN) "JP → EN" else "EN → JP",
+                        icon = Icons.Rounded.SwapHoriz,
+                        active = false,
+                        onClick = {
+                            onChangeDirection(
+                                if (cardDirection == CardDirection.JP_TO_EN) {
+                                    CardDirection.EN_TO_JP
+                                } else {
+                                    CardDirection.JP_TO_EN
+                                },
+                            )
+                        },
+                    )
+                    SmallControlChip(
+                        label = "Furi",
+                        icon = if (furiganaVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        active = furiganaVisible,
+                        onClick = onToggleFurigana,
+                    )
+                    SmallControlChip(
+                        label = "Undo",
+                        icon = Icons.AutoMirrored.Rounded.Undo,
+                        active = false,
+                        enabled = canUndo,
+                        onClick = ::handleUndo,
+                    )
+                }
             }
-        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -421,7 +481,7 @@ fun FlashcardScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp)
                         .padding(top = 10.dp)
-                        .height(380.dp),
+                        .height(cardMinHeight),
                 ) {}
             }
 
@@ -504,7 +564,7 @@ fun FlashcardScreen(
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 380.dp),
+                        .heightIn(min = cardMinHeight),
                 ) {
                     if (flipRotation <= 90f) {
                         CardFrontContent(
@@ -515,6 +575,8 @@ fun FlashcardScreen(
                             furiganaVisible = furiganaVisible,
                             kanjiFontStyle = kanjiFontStyle,
                             showContextClue = showContextClue,
+                            cardMinHeight = cardMinHeight,
+                            wordFontSize = frontWordSize,
                             onShowContextClue = { showContextClue = true },
                             onToggleStar = { onToggleStar(currentCard.id) },
                             onSpeak = { onSpeak(currentCard.word) },
@@ -530,6 +592,8 @@ fun FlashcardScreen(
                                 cardProgress = cardProgress,
                                 isStarred = isStarred,
                                 kanjiFontStyle = kanjiFontStyle,
+                                cardMinHeight = cardMinHeight,
+                                readingFontSize = backReadingSize,
                                 repository = repository,
                                 onToggleStar = { onToggleStar(currentCard.id) },
                                 onSpeakWord = { onSpeak(currentCard.word) },
@@ -681,7 +745,8 @@ fun FlashcardScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(72.dp))
+        Spacer(modifier = Modifier.height(104.dp))
+    }
     }
 }
 
@@ -694,6 +759,8 @@ private fun CardFrontContent(
     furiganaVisible: Boolean,
     kanjiFontStyle: KanjiFontStyle,
     showContextClue: Boolean,
+    cardMinHeight: Dp,
+    wordFontSize: TextUnit,
     onShowContextClue: () -> Unit,
     onToggleStar: () -> Unit,
     onSpeak: () -> Unit,
@@ -703,7 +770,7 @@ private fun CardFrontContent(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 380.dp)
+            .heightIn(min = cardMinHeight)
             .padding(18.dp),
     ) {
         Row(
@@ -791,11 +858,13 @@ private fun CardFrontContent(
                 Text(
                     text = card.word,
                     fontFamily = kanjiFontFamily(kanjiFontStyle),
-                    fontSize = 44.sp,
-                    lineHeight = 52.sp,
+                    fontSize = wordFontSize,
+                    lineHeight = wordFontSize * 1.2f,
                     fontWeight = FontWeight.Bold,
                     color = colors.fg,
                     textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (card.sentence.isNotEmpty()) {
@@ -928,6 +997,8 @@ private fun CardBackContent(
     cardProgress: CardProgress?,
     isStarred: Boolean,
     kanjiFontStyle: KanjiFontStyle,
+    cardMinHeight: Dp,
+    readingFontSize: TextUnit,
     repository: KanjiRepository,
     onToggleStar: () -> Unit,
     onSpeakWord: () -> Unit,
@@ -939,7 +1010,7 @@ private fun CardBackContent(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 380.dp)
+            .heightIn(min = cardMinHeight)
             .padding(18.dp),
     ) {
         Row(
@@ -955,14 +1026,14 @@ private fun CardBackContent(
                 Text(
                     text = card.word,
                     fontFamily = kanjiFontFamily(kanjiFontStyle),
-                    fontSize = 26.sp,
+                    fontSize = (readingFontSize.value - 2f).sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.fg,
                 )
                 Text(
                     text = card.reading,
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
+                    fontSize = readingFontSize,
+                    lineHeight = readingFontSize * 1.2f,
                     fontWeight = FontWeight.Bold,
                     color = colors.accent,
                     letterSpacing = 0.8.sp,
