@@ -3,11 +3,15 @@ package com.kanjidojo.app
 import com.kanjidojo.app.data.MasteryStatus
 import com.kanjidojo.app.data.SrsEngine
 import com.kanjidojo.app.data.SrsRating
+import com.kanjidojo.app.data.StudyPreferences
+import com.kanjidojo.app.data.StudyState
+import com.kanjidojo.app.notifications.ReminderScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class SrsEngineTest {
     private val minuteMs = 60_000L
@@ -137,5 +141,63 @@ class SrsEngineTest {
             SrsEngine.StreakUpdate(streak = 1, activeDate = today),
             SrsEngine.updateStreak("2020-01-01", 5, baseNow, utcZone),
         )
+    }
+
+    @Test
+    fun recordDailyReviewHandlesSameDayRolloverAndSevenDayWindow() {
+        val defaultZone = ZoneId.systemDefault()
+        val day1Morning = ZonedDateTime.of(2026, 6, 10, 9, 0, 0, 0, defaultZone).toInstant().toEpochMilli()
+        val day1Evening = ZonedDateTime.of(2026, 6, 10, 21, 0, 0, 0, defaultZone).toInstant().toEpochMilli()
+
+        var state = StudyPreferences.recordDailyReview(StudyState(), day1Morning)
+        val day1Key = SrsEngine.getTodayDateKey(day1Morning, defaultZone)
+        assertEquals(1, state.reviewedToday)
+        assertEquals(day1Key, state.lastReviewDate)
+        assertEquals(1, state.dailyHistory[day1Key])
+
+        state = StudyPreferences.recordDailyReview(state, day1Evening)
+        assertEquals(2, state.reviewedToday)
+        assertEquals(2, state.dailyHistory[day1Key])
+
+        // Step forward across 8 more consecutive days to verify day rollover reset & 7-day rolling cap
+        for (offset in 1L..8L) {
+            val dayMillis = ZonedDateTime.of(2026, 6, 10, 12, 0, 0, 0, defaultZone)
+                .plusDays(offset)
+                .toInstant()
+                .toEpochMilli()
+            state = StudyPreferences.recordDailyReview(state, dayMillis)
+            assertEquals(1, state.reviewedToday)
+            assertEquals(SrsEngine.getTodayDateKey(dayMillis, defaultZone), state.lastReviewDate)
+        }
+
+        assertEquals(7, state.dailyHistory.size)
+        assertFalse(state.dailyHistory.containsKey(day1Key))
+        val day2Key = SrsEngine.getTodayDateKey(
+            ZonedDateTime.of(2026, 6, 11, 12, 0, 0, 0, defaultZone).toInstant().toEpochMilli(),
+            defaultZone,
+        )
+        assertFalse(state.dailyHistory.containsKey(day2Key))
+        val latestKey = SrsEngine.getTodayDateKey(
+            ZonedDateTime.of(2026, 6, 18, 12, 0, 0, 0, defaultZone).toInstant().toEpochMilli(),
+            defaultZone,
+        )
+        assertEquals(1, state.dailyHistory[latestKey])
+    }
+
+    @Test
+    fun reminderInitialDelaySchedulesFutureTodayOrRollsOverToTomorrow() {
+        val nowMillis = ZonedDateTime.of(2026, 6, 15, 14, 30, 0, 0, utcZone).toInstant().toEpochMilli()
+
+        // Target 20:00 today -> 5h 30m later
+        val laterTodayDelay = ReminderScheduler.computeInitialDelayMillis(20, 0, nowMillis, utcZone)
+        assertEquals(5L * hourMs + 30L * minuteMs, laterTodayDelay)
+
+        // Target 14:30 (already reached) -> rolls over 24h to tomorrow
+        val exactNowDelay = ReminderScheduler.computeInitialDelayMillis(14, 30, nowMillis, utcZone)
+        assertEquals(24L * hourMs, exactNowDelay)
+
+        // Target 08:00 (already passed today) -> 17h 30m later (next day 08:00)
+        val nextDayDelay = ReminderScheduler.computeInitialDelayMillis(8, 0, nowMillis, utcZone)
+        assertEquals(17L * hourMs + 30L * minuteMs, nextDayDelay)
     }
 }

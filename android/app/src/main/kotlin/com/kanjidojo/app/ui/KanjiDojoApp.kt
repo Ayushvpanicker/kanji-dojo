@@ -9,21 +9,21 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditNote
@@ -37,6 +37,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,12 +65,15 @@ import com.kanjidojo.app.data.SrsEngine
 import com.kanjidojo.app.data.SrsRating
 import com.kanjidojo.app.data.StudyFilter
 import com.kanjidojo.app.data.StudyMode
+import com.kanjidojo.app.data.StudyPreferences
 import com.kanjidojo.app.data.StudyState
 import com.kanjidojo.app.data.ThemeMode
+import com.kanjidojo.app.data.ThemePreference
 import com.kanjidojo.app.ui.components.ChibiSensei
 import com.kanjidojo.app.ui.components.DeckSheet
 import com.kanjidojo.app.ui.components.JapaneseBackdrop
 import com.kanjidojo.app.ui.components.KanjiStrokeDialog
+import com.kanjidojo.app.ui.components.SettingsSheet
 import com.kanjidojo.app.ui.screens.FlashcardScreen
 import com.kanjidojo.app.ui.screens.KanjiRushScreen
 import com.kanjidojo.app.ui.screens.SentenceForgeScreen
@@ -87,6 +92,9 @@ private data class UndoSnapshot(
     val prevXpDate: String,
     val prevStreak: Int,
     val prevLastActiveDate: String?,
+    val prevReviewedToday: Int,
+    val prevLastReviewDate: String?,
+    val prevDailyHistory: Map<String, Int>,
 )
 
 private val PAT_TIPS = listOf(
@@ -102,22 +110,49 @@ fun KanjiDojoApp(
     repository: KanjiRepository,
     initialState: StudyState = StudyState(),
     initialMode: StudyMode = StudyMode.FLASHCARDS,
-    onStateChange: (StudyState) -> Unit = {},
+    modeNonce: Int = 0,
+    notificationPermissionGranted: Boolean = true,
+    onRequestNotificationPermission: () -> Unit = {},
+    onSendTestNotification: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onStateChanged: (StudyState) -> Unit = {},
+    statusMessage: String? = null,
+    onDismissStatusMessage: () -> Unit = {},
     onSpeak: (String) -> Unit = {},
 ) {
     var state by remember { mutableStateOf(initialState) }
     var undoStack by remember { mutableStateOf<List<UndoSnapshot>>(emptyList()) }
     var mode by remember { mutableStateOf(initialMode) }
     var deckSheetOpen by remember { mutableStateOf(false) }
+    var settingsSheetOpen by remember { mutableStateOf(false) }
     var inspectedKanji by remember { mutableStateOf<Pair<String, JlptLevel?>?>(null) }
     var mascotMood by remember { mutableStateOf(MascotMood.IDLE) }
     var mascotMessage by remember { mutableStateOf<MascotMessage?>(null) }
     var patCount by remember { mutableIntStateOf(0) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(initialState) {
+        if (initialState != state) {
+            state = initialState
+            undoStack = emptyList()
+        }
+    }
+
+    LaunchedEffect(initialMode, modeNonce) {
+        mode = initialMode
+    }
+
+    LaunchedEffect(statusMessage) {
+        val msg = statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        onDismissStatusMessage()
+    }
 
     fun updateState(transform: (StudyState) -> StudyState) {
         val next = transform(state)
         state = next
-        onStateChange(next)
+        onStateChanged(next)
     }
 
     fun updateMascot(mood: MascotMood, message: MascotMessage? = null) {
@@ -154,6 +189,7 @@ fun KanjiDojoApp(
 
     val todayKey = SrsEngine.getTodayDateKey()
     val effectiveDailyXp = if (state.xpDate == todayKey) state.dailyXp else 0
+    val effectiveReviewedToday = if (state.lastReviewDate == todayKey) state.reviewedToday else 0
     val bestRushScore = state.rushHighScores.values.maxOrNull() ?: 0
 
     fun rateCard(cardId: String, rating: SrsRating) {
@@ -166,20 +202,24 @@ fun KanjiDojoApp(
             prevXpDate = state.xpDate,
             prevStreak = state.streak,
             prevLastActiveDate = state.lastActiveDate,
+            prevReviewedToday = state.reviewedToday,
+            prevLastReviewDate = state.lastReviewDate,
+            prevDailyHistory = state.dailyHistory,
         )
-        undoStack = (undoStack.takeLast(MAX_UNDO_HISTORY - 1)) + snapshot
+        undoStack = undoStack.takeLast(MAX_UNDO_HISTORY - 1) + snapshot
 
         updateState { current ->
             val baseXp = if (current.xpDate == today) current.dailyXp else 0
             val nextProgress = SrsEngine.scheduleCard(current.progressMap[cardId], rating, now, cardId)
             val streakUpdate = SrsEngine.updateStreak(current.lastActiveDate, current.streak, now)
-            current.copy(
+            val updated = current.copy(
                 progressMap = current.progressMap + (cardId to nextProgress),
                 dailyXp = baseXp + SrsEngine.xpForRating(rating),
                 xpDate = today,
                 streak = streakUpdate.streak,
                 lastActiveDate = streakUpdate.activeDate,
             )
+            StudyPreferences.recordDailyReview(updated, now)
         }
     }
 
@@ -198,6 +238,9 @@ fun KanjiDojoApp(
                 xpDate = last.prevXpDate,
                 streak = last.prevStreak,
                 lastActiveDate = last.prevLastActiveDate,
+                reviewedToday = last.prevReviewedToday,
+                lastReviewDate = last.prevLastReviewDate,
+                dailyHistory = last.prevDailyHistory,
             )
         }
         return last.cardId
@@ -214,19 +257,20 @@ fun KanjiDojoApp(
         }
     }
 
-    fun addXp(amount: Int) {
-        if (amount <= 0) return
+    fun addXpAndReview(amount: Int, recordReview: Boolean) {
+        if (amount <= 0 && !recordReview) return
         val now = System.currentTimeMillis()
         val today = SrsEngine.getTodayDateKey(now)
         updateState { current ->
             val baseXp = if (current.xpDate == today) current.dailyXp else 0
             val streakUpdate = SrsEngine.updateStreak(current.lastActiveDate, current.streak, now)
-            current.copy(
-                dailyXp = baseXp + amount,
+            val updated = current.copy(
+                dailyXp = baseXp + amount.coerceAtLeast(0),
                 xpDate = today,
                 streak = streakUpdate.streak,
                 lastActiveDate = streakUpdate.activeDate,
             )
+            if (recordReview) StudyPreferences.recordDailyReview(updated, now) else updated
         }
     }
 
@@ -237,26 +281,36 @@ fun KanjiDojoApp(
             val nextScores = current.rushHighScores + ("best" to maxOf(existingBest, score))
             current.copy(rushHighScores = nextScores)
         }
-        addXp(maxOf(5, score / 10))
+        addXpAndReview(maxOf(5, score / 10), recordReview = true)
     }
 
-    KanjiDojoTheme(darkTheme = state.theme == ThemeMode.DARK) {
+    val darkTheme = when (state.themePreference) {
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+    }
+
+    KanjiDojoTheme(darkTheme = darkTheme) {
         val colors = KanjiDojoTheme.colors
 
         Scaffold(
             containerColor = colors.bg,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 KanjiTopBar(
                     xp = effectiveDailyXp,
                     streak = state.streak,
                     dueCount = dueCount,
+                    reviewedToday = effectiveReviewedToday,
+                    dailyGoal = state.dailyGoal,
                     isDark = colors.isDark,
                     onOpenDeck = { deckSheetOpen = true },
+                    onOpenSettings = { settingsSheetOpen = true },
                     onToggleTheme = {
+                        val nextPref = if (colors.isDark) ThemePreference.LIGHT else ThemePreference.DARK
+                        val nextLegacy = if (colors.isDark) ThemeMode.LIGHT else ThemeMode.DARK
                         updateState { current ->
-                            current.copy(
-                                theme = if (current.theme == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT,
-                            )
+                            current.copy(themePreference = nextPref, theme = nextLegacy)
                         }
                     },
                 )
@@ -314,18 +368,20 @@ fun KanjiDojoApp(
                             },
                             onSpeak = onSpeak,
                             onMoodChange = { mood, message -> updateMascot(mood, message) },
+                            hapticsEnabled = state.hapticsEnabled,
                         )
 
                         StudyMode.CLOZE -> SentenceForgeScreen(
                             cards = activeDeckCards,
                             fallbackPool = repository.vocabCards,
                             kanjiFontStyle = state.kanjiFontStyle,
+                            hapticsEnabled = state.hapticsEnabled,
                             onSpeak = onSpeak,
                             onInspectKanji = { kanji, level ->
                                 inspectedKanji = kanji to level
                             },
                             onRecordAnswer = { _, isCorrect ->
-                                if (isCorrect) addXp(5)
+                                if (isCorrect) addXpAndReview(5, recordReview = true)
                             },
                             onMoodChange = ::updateMascot,
                         )
@@ -335,6 +391,7 @@ fun KanjiDojoApp(
                             fallbackPool = repository.vocabCards,
                             bestScore = bestRushScore,
                             kanjiFontStyle = state.kanjiFontStyle,
+                            hapticsEnabled = state.hapticsEnabled,
                             onRecordScore = ::recordRushScore,
                             onSpeak = onSpeak,
                             onMoodChange = ::updateMascot,
@@ -395,6 +452,56 @@ fun KanjiDojoApp(
             )
         }
 
+        if (settingsSheetOpen) {
+            SettingsSheet(
+                state = state,
+                dueCount = dueCount,
+                notificationPermissionGranted = notificationPermissionGranted,
+                onUpdateDailyGoal = { goal -> updateState { it.copy(dailyGoal = goal) } },
+                onUpdateThemePreference = { pref ->
+                    updateState {
+                        it.copy(
+                            themePreference = pref,
+                            theme = if (pref == ThemePreference.DARK) ThemeMode.DARK else ThemeMode.LIGHT,
+                        )
+                    }
+                },
+                onUpdateReminders = { enabled, hour, minute ->
+                    updateState {
+                        it.copy(
+                            remindersEnabled = enabled,
+                            reminderHour = hour,
+                            reminderMinute = minute,
+                        )
+                    }
+                },
+                onRequestNotificationPermission = onRequestNotificationPermission,
+                onSendTestNotification = onSendTestNotification,
+                onUpdateTtsSpeed = { speed -> updateState { it.copy(ttsSpeed = speed) } },
+                onUpdateHaptics = { enabled -> updateState { it.copy(hapticsEnabled = enabled) } },
+                onUpdateKeepScreenOn = { enabled -> updateState { it.copy(keepScreenOn = enabled) } },
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+                onResetProgress = {
+                    undoStack = emptyList()
+                    updateState { current ->
+                        current.copy(
+                            progressMap = emptyMap(),
+                            dailyXp = 0,
+                            xpDate = "",
+                            streak = 0,
+                            lastActiveDate = null,
+                            rushHighScores = emptyMap(),
+                            reviewedToday = 0,
+                            lastReviewDate = null,
+                            dailyHistory = emptyMap(),
+                        )
+                    }
+                },
+                onDismiss = { settingsSheetOpen = false },
+            )
+        }
+
         inspectedKanji?.let { (char, level) ->
             KanjiStrokeDialog(
                 kanji = char,
@@ -416,11 +523,15 @@ private fun KanjiTopBar(
     xp: Int,
     streak: Int,
     dueCount: Int,
+    reviewedToday: Int,
+    dailyGoal: Int,
     isDark: Boolean,
     onOpenDeck: () -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
     val colors = KanjiDojoTheme.colors
+    val goalMet = reviewedToday >= dailyGoal
     Surface(
         color = colors.surface.copy(alpha = 0.96f),
         modifier = Modifier.fillMaxWidth(),
@@ -430,18 +541,18 @@ private fun KanjiTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.accent)
                             .border(1.5.dp, colors.accent, RoundedCornerShape(8.dp)),
@@ -449,7 +560,7 @@ private fun KanjiTopBar(
                         Text(
                             text = "漢",
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -457,14 +568,15 @@ private fun KanjiTopBar(
                     Column {
                         Text(
                             text = "漢字道場",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = colors.fg,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Kanji Dojo",
+                            text = "${reviewedToday}/${dailyGoal} goal · ${dueCount} due",
+                            fontFamily = MonoFontFamily,
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted,
+                            color = if (goalMet) colors.ok else colors.muted,
                         )
                     }
                 }
@@ -479,9 +591,9 @@ private fun KanjiTopBar(
                         border = BorderStroke(1.dp, colors.line),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
                                 text = "${xp}XP",
@@ -499,17 +611,6 @@ private fun KanjiTopBar(
                                 fontFamily = MonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.warn,
-                            )
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.muted,
-                            )
-                            Text(
-                                text = "${dueCount} due",
-                                fontFamily = MonoFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.indigo,
                             )
                         }
                     }
@@ -540,6 +641,21 @@ private fun KanjiTopBar(
                             imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme",
                             tint = if (isDark) colors.warn else colors.fg,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .border(1.dp, colors.line, RoundedCornerShape(9.dp))
+                            .background(colors.surface2.copy(alpha = 0.65f), RoundedCornerShape(9.dp)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Open settings",
+                            tint = colors.fg,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -628,8 +744,10 @@ fun FlashcardLightPreview() {
         repository = createPreviewRepository(),
         initialState = StudyState(
             theme = ThemeMode.LIGHT,
+            themePreference = ThemePreference.LIGHT,
             dailyXp = 45,
             streak = 4,
+            reviewedToday = 12,
             studyFilter = StudyFilter.ALL,
         ),
         initialMode = StudyMode.FLASHCARDS,
@@ -643,8 +761,10 @@ fun FlashcardDarkPreview() {
         repository = createPreviewRepository(),
         initialState = StudyState(
             theme = ThemeMode.DARK,
+            themePreference = ThemePreference.DARK,
             dailyXp = 120,
             streak = 7,
+            reviewedToday = 20,
             studyFilter = StudyFilter.ALL,
         ),
         initialMode = StudyMode.FLASHCARDS,
@@ -658,6 +778,7 @@ fun SentenceForgePreview() {
         repository = createPreviewRepository(),
         initialState = StudyState(
             theme = ThemeMode.LIGHT,
+            themePreference = ThemePreference.LIGHT,
             studyFilter = StudyFilter.ALL,
         ),
         initialMode = StudyMode.CLOZE,
@@ -671,6 +792,7 @@ fun KanjiRushPreview() {
         repository = createPreviewRepository(),
         initialState = StudyState(
             theme = ThemeMode.LIGHT,
+            themePreference = ThemePreference.LIGHT,
             studyFilter = StudyFilter.ALL,
             rushHighScores = mapOf("best" to 240),
         ),

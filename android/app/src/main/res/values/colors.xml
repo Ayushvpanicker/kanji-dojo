@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper_bg">#F6F2EA</color>
+    <color name="paper_surface">#FFFDF8</color>
+    <color name="paper_surface_2">#EFE9DD</color>
+    <color name="ink_fg">#1F1B16</color>
+    <color name="ink_muted">#6B6357</color>
+    <color name="paper_line">#E2D9C8</color>
+    <color name="vermilion_accent">#B8402F</color>
+    <color name="sumi_bg">#141311</color>
+    <color name="vermilion_dark">#E8735F</color>
+</resources>

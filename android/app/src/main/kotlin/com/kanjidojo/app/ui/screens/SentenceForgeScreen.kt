@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -173,6 +175,7 @@ fun SentenceForgeScreen(
     cards: List<VocabCard>,
     fallbackPool: List<VocabCard>,
     kanjiFontStyle: KanjiFontStyle,
+    hapticsEnabled: Boolean = true,
     onSpeak: (String) -> Unit,
     onInspectKanji: (String, JlptLevel?) -> Unit,
     onRecordAnswer: (cardId: String, isCorrect: Boolean) -> Unit,
@@ -181,6 +184,7 @@ fun SentenceForgeScreen(
 ) {
     val colors = KanjiDojoTheme.colors
     val jpFont = kanjiFontFamily(kanjiFontStyle)
+    val haptic = LocalHapticFeedback.current
     val sentenceCards = remember(cards) {
         cards.filter { it.sentence.isNotBlank() }
     }
@@ -224,6 +228,12 @@ fun SentenceForgeScreen(
         )
         onRecordAnswer(current.card.id, isCorrect)
         onSpeak(current.card.sentence)
+
+        if (hapticsEnabled) {
+            haptic.performHapticFeedback(
+                if (isCorrect) HapticFeedbackType.TextHandleMove else HapticFeedbackType.LongPress,
+            )
+        }
 
         if (isCorrect) {
             onMoodChange(

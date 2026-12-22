@@ -9,6 +9,7 @@ class SpeechHelper(context: Context) {
     private var tts: TextToSpeech? = null
     private var pendingText: String? = null
     private var released = false
+    private var speechRate: Float = 1.0f
 
     @Volatile
     var isReady: Boolean = false
@@ -28,6 +29,7 @@ class SpeechHelper(context: Context) {
                         Log.w(TAG, "Japanese TTS language not supported or missing data: $langResult")
                         isReady = false
                     } else {
+                        engine.setSpeechRate(speechRate)
                         isReady = true
                         pendingText?.let { queued ->
                             pendingText = null
@@ -42,6 +44,18 @@ class SpeechHelper(context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to initialize TextToSpeech", e)
             isReady = false
+        }
+    }
+
+    fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.5f, 1.5f)
+        speechRate = clamped
+        if (isReady && !released) {
+            try {
+                tts?.setSpeechRate(clamped)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to update TextToSpeech speech rate", e)
+            }
         }
     }
 
@@ -81,6 +95,7 @@ class SpeechHelper(context: Context) {
 
     private fun speakInternal(engine: TextToSpeech, text: String) {
         try {
+            engine.setSpeechRate(speechRate)
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kanji-dojo-${System.nanoTime()}")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to speak Japanese text", e)

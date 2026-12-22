@@ -58,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +145,7 @@ fun KanjiRushScreen(
     fallbackPool: List<VocabCard>,
     bestScore: Int,
     kanjiFontStyle: KanjiFontStyle,
+    hapticsEnabled: Boolean = true,
     onRecordScore: (Int) -> Unit,
     onSpeak: (String) -> Unit,
     onMoodChange: (MascotMood, MascotMessage?) -> Unit,
@@ -150,6 +153,7 @@ fun KanjiRushScreen(
 ) {
     val colors = KanjiDojoTheme.colors
     val jpFont = kanjiFontFamily(kanjiFontStyle)
+    val haptic = LocalHapticFeedback.current
     val recentIds = remember { LinkedHashSet<String>() }
     val deckKey = remember(cards) {
         cards.take(15).joinToString(",") { it.id } + ":${cards.size}"
@@ -293,6 +297,9 @@ fun KanjiRushScreen(
             pairsMatched += 1
 
             leftCards.firstOrNull { it.id == leftId }?.let { onSpeak(it.word) }
+            if (hapticsEnabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
 
             if (nextMatched.size == leftCards.size && leftCards.isNotEmpty()) {
                 roundsCleared += 1
@@ -323,6 +330,9 @@ fun KanjiRushScreen(
             mistakes += 1
             selectedLeftId = null
             selectedRightId = null
+            if (hapticsEnabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
             onMoodChange(
                 MascotMood.ENCOURAGE,
                 MascotMessage("おしい！落ち着いて！", "Close! Check the reading carefully."),

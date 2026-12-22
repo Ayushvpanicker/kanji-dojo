@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="mode_flashcards"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_cards"
+        android:shortcutShortLabel="@string/shortcut_cards_short"
+        android:shortcutLongLabel="@string/shortcut_cards_long">
+        <intent
+            android:action="com.kanjidojo.app.OPEN_MODE"
+            android:data="kanjidojo://mode/FLASHCARDS"
+            android:targetClass="com.kanjidojo.app.MainActivity"
+            android:targetPackage="com.kanjidojo.app" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="mode_cloze"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_forge"
+        android:shortcutShortLabel="@string/shortcut_forge_short"
+        android:shortcutLongLabel="@string/shortcut_forge_long">
+        <intent
+            android:action="com.kanjidojo.app.OPEN_MODE"
+            android:data="kanjidojo://mode/CLOZE"
+            android:targetClass="com.kanjidojo.app.MainActivity"
+            android:targetPackage="com.kanjidojo.app" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="mode_rush"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_rush"
+        android:shortcutShortLabel="@string/shortcut_rush_short"
+        android:shortcutLongLabel="@string/shortcut_rush_long">
+        <intent
+            android:action="com.kanjidojo.app.OPEN_MODE"
+            android:data="kanjidojo://mode/RUSH"
+            android:targetClass="com.kanjidojo.app.MainActivity"
+            android:targetPackage="com.kanjidojo.app" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="mode_browser"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_deck"
+        android:shortcutShortLabel="@string/shortcut_deck_short"
+        android:shortcutLongLabel="@string/shortcut_deck_long">
+        <intent
+            android:action="com.kanjidojo.app.OPEN_MODE"
+            android:data="kanjidojo://mode/BROWSER"
+            android:targetClass="com.kanjidojo.app.MainActivity"
+            android:targetPackage="com.kanjidojo.app" />
+    </shortcut>
+</shortcuts>

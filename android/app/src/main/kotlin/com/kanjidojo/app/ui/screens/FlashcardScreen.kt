@@ -34,12 +34,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -69,9 +69,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -127,11 +129,13 @@ fun FlashcardScreen(
     onInspectKanji: (String, JlptLevel?) -> Unit,
     onSpeak: (String) -> Unit,
     onMoodChange: (MascotMood, MascotMessage) -> Unit = { _, _ -> },
+    hapticsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = KanjiDojoTheme.colors
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
 
     var cursorIndex by remember { mutableIntStateOf(0) }
     var isFlipped by remember { mutableStateOf(false) }
@@ -165,6 +169,9 @@ fun FlashcardScreen(
 
     fun handleFlip() {
         if (currentCard == null) return
+        if (hapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         val next = !isFlipped
         isFlipped = next
         if (next) {
@@ -177,6 +184,9 @@ fun FlashcardScreen(
 
     fun handleRate(rating: SrsRating) {
         val card = currentCard ?: return
+        if (hapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
         onRateCard(card.id, rating)
         sessionReviewed += 1
         isFlipped = false
@@ -451,6 +461,9 @@ fun FlashcardScreen(
                                         )
                                     }
                                 } else {
+                                    if (hapticsEnabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                     scope.launch { dragX.snapTo(0f) }
                                     if (isFlipped) {
                                         handleRate(if (dx > 0f) SrsRating.GOOD else SrsRating.AGAIN)
@@ -815,7 +828,7 @@ private fun CardFrontContent(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.HelpOutline,
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                                     contentDescription = null,
                                     tint = colors.muted,
                                     modifier = Modifier.size(14.dp),
@@ -872,7 +885,7 @@ private fun CardFrontContent(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.HelpOutline,
+                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                                 contentDescription = null,
                                 tint = colors.muted,
                                 modifier = Modifier.size(14.dp),

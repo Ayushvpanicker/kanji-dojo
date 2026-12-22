@@ -4,10 +4,10 @@ Interactive JLPT N3 & N4 kanji vocabulary flashcard app — available as both a 
 
 ## Download & Install for Android
 
-- **Direct APK Download**: [Download `kanji-dojo.apk`](https://github.com/Ayushvpanicker/kanji-dojo/raw/main/apk/kanji-dojo.apk) (~19.8 MB, Android 8.0+ / API 26+)
+- **Direct APK Download**: [Download `kanji-dojo.apk`](https://github.com/Ayushvpanicker/kanji-dojo/raw/main/apk/kanji-dojo.apk) (~20.3 MB, Android 8.0+ / API 26+, v1.1.0)
 - **Latest GitHub Release**: [Releases page](https://github.com/Ayushvpanicker/kanji-dojo/releases/latest)
 - **Repository file**: [`apk/kanji-dojo.apk`](apk/kanji-dojo.apk)
-- **SHA-256**: `7171e3c743368c3d26585bf73ddb5139b0deee11191ec60a61fd2f4f382cca6c`
+- **SHA-256**: `3e6074ea48052407306a438b091bca0081e01b974ff5d5ec06eada0e2c6d9872`
 
 > **Note on private repository access:** While this repository is set to **Private**, you must be signed into GitHub on your Android phone (or added as a collaborator) to download the APK. To share a public one-tap download link with anyone, switch repository visibility to **Public** under *Settings -> General -> Danger Zone*.
 

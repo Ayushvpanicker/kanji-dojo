@@ -89,6 +89,20 @@ enum class ThemeMode(val wireValue: String) {
     }
 }
 
+enum class ThemePreference(val wireValue: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromWire(value: String): ThemePreference = when (value.lowercase()) {
+            "system" -> SYSTEM
+            "dark" -> DARK
+            else -> LIGHT
+        }
+    }
+}
+
 enum class SrsRating(val value: Int, val label: String, val stampKanji: String) {
     AGAIN(1, "Again", "再"),
     HARD(2, "Hard", "難"),
@@ -193,6 +207,7 @@ data class StudyState(
     val streak: Int = 0,
     val lastActiveDate: String? = null,
     val theme: ThemeMode = ThemeMode.LIGHT,
+    val themePreference: ThemePreference = ThemePreference.LIGHT,
     val levelFilter: LevelFilter = LevelFilter.ALL,
     val selectedChapters: Set<Int> = (1..20).toSet(),
     val studyFilter: StudyFilter = StudyFilter.DUE,
@@ -200,4 +215,14 @@ data class StudyState(
     val furiganaVisible: Boolean = true,
     val kanjiFontStyle: KanjiFontStyle = KanjiFontStyle.SERIF,
     val rushHighScores: Map<String, Int> = emptyMap(),
+    val dailyGoal: Int = 20,
+    val reviewedToday: Int = 0,
+    val lastReviewDate: String? = null,
+    val dailyHistory: Map<String, Int> = emptyMap(),
+    val remindersEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
+    val hapticsEnabled: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val ttsSpeed: Float = 1.0f,
 )

@@ -1,3 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kanji Dojo</string>
+    <string name="widget_label">Kanji Dojo Progress</string>
+    <string name="widget_description">Track due kanji cards, daily goal, streak, and XP on your home screen.</string>
+    <string name="shortcut_cards_short">Flashcards</string>
+    <string name="shortcut_cards_long">Study Flashcards</string>
+    <string name="shortcut_forge_short">Sentence Forge</string>
+    <string name="shortcut_forge_long">Practice Sentence Forge</string>
+    <string name="shortcut_rush_short">Kanji Rush</string>
+    <string name="shortcut_rush_long">Play Kanji Rush</string>
+    <string name="shortcut_deck_short">Vocab Deck</string>
+    <string name="shortcut_deck_long">Browse Vocab Deck</string>
 </resources>
